@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+*.log
+uploads/
+.env
+config.local.json
+.claude/

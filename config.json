@@ -1,0 +1,26 @@
+{
+  "commands": {
+    "claude": {
+      "path": "claude",
+      "args": ["--dangerously-skip-permissions"]
+    },
+    "codex": {
+      "path": "codex",
+      "args": ["--dangerously-bypass-approvals-and-sandbox"]
+    }
+  },
+  "defaultCommand": "claude",
+  "historyDir": ".claude/projects",
+  "port": 3000,
+  "maxRecentPaths": 20,
+  "defaultPhrase": "continue",
+  "terminal": {
+    "cols": 120,
+    "rows": 40,
+    "bufferSize": 50000
+  },
+  "heartbeat": {
+    "interval": 30000,
+    "timeout": 45000
+  }
+}

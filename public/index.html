@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Claude Web</title>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    html,body{height:100%;background:#1a1b26;color:#c0caf5;overflow:hidden;font-family:'JetBrains Mono',monospace}
+    .container{display:flex;height:100vh;width:100vw}
+    .sidebar{width:260px;min-width:260px;background:#1f2335;border-right:1px solid #292e42;display:flex;flex-direction:column}
+    .main-col{flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+    .terminal-area{flex:1;display:flex;flex-direction:column;background:#1a1b26;padding:8px;overflow:hidden;position:relative}
+    #terminal{flex:1;width:100%;height:100%}
+    .terminal-loading{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#1a1b26;color:#565f89;font-size:13px;z-index:10}
+    .terminal-loading.hidden{opacity:0;pointer-events:none;transition:opacity .15s}
+    .loading-spinner{width:24px;height:24px;border:2px solid #292e42;border-top-color:#7aa2f7;border-radius:50%;animation:spin .6s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    @media(max-width:768px){.container{flex-direction:column}.sidebar{display:none}}
+    .mobile-toolbar{display:none}
+    @media(hover:none) and (pointer:coarse){.mobile-toolbar{display:flex;flex-direction:column;gap:4px;flex-shrink:0;padding:5px 6px;background:#16161e;border-top:1px solid #292e42}}
+    .toolbar-btn{display:flex;align-items:center;justify-content:center;background:#1f2335;border:1px solid #292e42;color:#c0caf5;border-radius:6px;font-family:inherit;height:34px;padding:0 12px;font-size:12px}
+    .toolbar-row{display:flex;gap:5px;justify-content:center}
+    .status-bar-wrapper{display:none;flex-shrink:0;flex-direction:column}
+    @media(max-width:768px){.status-bar-wrapper{display:flex}}
+    .status-bar{padding:8px 16px;background:#16161e;border-bottom:1px solid #292e42;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#565f89}
+  </style>
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="preload" href="vendor/xterm.js" as="script">
+  <link rel="preload" href="vendor/addon-fit.js" as="script">
+</head>
+<body>
+  <div class="container">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <h1>Claude Web</h1>
+        <div class="sidebar-header-actions">
+          <button id="btn-new-session" class="btn-new" title="New Session">+ New</button>
+          <button id="btn-toggle-sidebar" class="btn-toggle" title="Toggle Sidebar">&#9776;</button>
+        </div>
+      </div>
+      <div class="session-list" id="session-list"></div>
+      <div class="sidebar-footer">
+        <span class="status" id="connection-status">Connecting...</span>
+      </div>
+    </aside>
+
+    <!-- Main column: terminal + toolbar stacked vertically -->
+    <div class="main-col">
+      <!-- Mobile status bar (replaces sidebar on mobile) -->
+      <div id="status-bar-wrapper" class="status-bar-wrapper">
+        <div class="status-bar" id="status-bar">
+          <div class="status-bar-left">
+            <span class="status-bar-toggle" id="status-bar-toggle">&#9660;</span>
+            <span id="status-bar-count">0 sessions</span>
+            <span id="status-bar-active" class="status-bar-active"></span>
+          </div>
+          <div class="status-bar-right">
+            <button class="status-bar-btn" id="status-bar-files">Files</button>
+            <button class="status-bar-btn" id="status-bar-git">Git</button>
+            <span id="status-bar-conn">&#9675; Offline</span>
+          </div>
+        </div>
+        <div id="status-panel" class="status-panel" style="display:none;">
+          <div class="status-panel-header">
+            <span class="status-panel-title" id="status-panel-title">Sessions</span>
+            <button class="status-panel-btn" id="status-panel-new">+ New</button>
+          </div>
+          <div class="status-panel-list" id="status-panel-list"></div>
+        </div>
+        <div id="file-browser" class="file-browser" style="display:none;">
+          <div class="file-browser-header">
+            <button class="file-browser-back" id="file-browser-back">&larr;</button>
+            <span class="file-browser-path" id="file-browser-path">/</span>
+            <button class="file-browser-close" id="file-browser-close">&times;</button>
+          </div>
+          <div class="file-browser-content" id="file-browser-content">
+            <div class="file-browser-list" id="file-browser-list"></div>
+          </div>
+        </div>
+        <div id="git-panel" class="file-browser" style="display:none;">
+          <div class="file-browser-header">
+            <button class="file-browser-back" id="git-panel-back">&larr;</button>
+            <span class="file-browser-path" id="git-panel-title">Changed Files</span>
+            <button class="file-browser-close" id="git-panel-close">&times;</button>
+          </div>
+          <div class="file-browser-content" id="git-panel-content">
+            <div class="file-browser-list" id="git-panel-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <main class="terminal-area">
+        <div id="terminal-loading" class="terminal-loading">
+          <div class="loading-spinner"></div>
+          <span>Initializing...</span>
+        </div>
+        <div id="terminal"></div>
+      </main>
+
+      <!-- Virtual toolbar: sits at bottom of main-col, above keyboard -->
+      <div id="mobile-toolbar" class="mobile-toolbar">
+        <div class="toolbar-row">
+          <button class="toolbar-btn toolbar-btn-md" data-key="escape">Esc</button>
+          <button class="toolbar-btn toolbar-btn-md toolbar-btn-phrase" data-key="phrase" id="btn-phrase">...</button>
+          <button class="toolbar-btn toolbar-btn-md toolbar-btn-copy" data-key="copy" id="btn-copy">Copy</button>
+          <button class="toolbar-btn toolbar-btn-md" data-key="paste" id="btn-paste">Paste</button>
+          <button class="toolbar-btn toolbar-btn-md" data-key="upload" id="btn-upload">&#43;</button>
+          <button class="toolbar-btn toolbar-btn-arrow" data-key="down">&#9660;</button>
+          <button class="toolbar-btn toolbar-btn-accent" data-key="enter">Enter</button>
+        </div>
+      </div>
+      <input type="file" id="file-input" style="display:none" accept="image/*,video/*,audio/*,text/*,application/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.tar,.gz,.json,.csv,.md,.py,.js,.ts,.html,.css,.sh,.yaml,.yml,.toml,.xml,.sql,.log,.txt,.c,.cpp,.h,.java,.go,.rs,.rb,.php,.swift,.kt,.r,.m,.mm,.mp4,.mov,.avi,.mkv,.mp3,.wav,.aac">
+    </div>
+
+    <!-- New Session Modal -->
+    <div class="modal-overlay" id="modal-overlay" style="display:none;">
+      <div class="modal">
+        <h2>New Session</h2>
+        <label for="input-session-name">Session Name</label>
+        <input type="text" id="input-session-name" placeholder="e.g. My Project">
+        <label for="input-session-cmd">Command</label>
+        <div class="cmd-select-group">
+          <button class="cmd-option active" data-cmd="claude">claude</button>
+          <button class="cmd-option" data-cmd="codex">codex</button>
+        </div>
+        <label for="input-session-cwd">Working Directory</label>
+        <input type="text" id="input-session-cwd" placeholder="e.g. /home/user/project (leave empty for default)">
+        <div id="recent-paths-list" class="recent-paths-list"></div>
+        <div id="history-sessions-section" class="history-sessions-section" style="display:none;">
+          <label>Resume History</label>
+          <div id="history-sessions-list" class="history-sessions-list"></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-modal-cancel" class="btn-cancel">Cancel</button>
+          <button id="btn-modal-create" class="btn-create">Create</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/xterm.js"></script>
+  <script src="vendor/addon-fit.js"></script>
+  <script src="vendor/addon-web-links.js"></script>
+  <script src="app.js"></script>
+  <script src="vendor/addon-webgl.js" async></script>
+</body>
+</html>
